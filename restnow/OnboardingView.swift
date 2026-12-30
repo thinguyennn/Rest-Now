@@ -12,9 +12,10 @@ struct OnboardingView: View {
 
     @State private var selectedWorkMinutes: Int
     @State private var selectedRestMinutes: Int
+    @State private var sleepResetMinutes: Int
     @State private var usesShortRest: Bool
 
-    let onCommit: (_ workDuration: TimeInterval, _ restDuration: TimeInterval) -> Void
+    let onCommit: (_ workDuration: TimeInterval, _ restDuration: TimeInterval, _ sleepResetMinutes: Int) -> Void
 
     init(
         title: String = "Rest Now",
@@ -22,8 +23,9 @@ struct OnboardingView: View {
         primaryButtonTitle: String = "Start",
         initialWorkMinutes: Int = 30,
         initialRestDuration: TimeInterval = 10 * 60,
+        initialSleepResetMinutes: Int,
         showsProjectLink: Bool = false,
-        onCommit: @escaping (_ workDuration: TimeInterval, _ restDuration: TimeInterval) -> Void
+        onCommit: @escaping (_ workDuration: TimeInterval, _ restDuration: TimeInterval, _ sleepResetMinutes: Int) -> Void
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -32,6 +34,7 @@ struct OnboardingView: View {
         self.onCommit = onCommit
         _selectedWorkMinutes = State(initialValue: initialWorkMinutes)
         _selectedRestMinutes = State(initialValue: max(Int(initialRestDuration / 60), Self.minimumRestMinutes))
+        _sleepResetMinutes = State(initialValue: initialSleepResetMinutes)
         _usesShortRest = State(initialValue: initialRestDuration == Self.shortRestDuration)
     }
 
@@ -94,6 +97,19 @@ struct OnboardingView: View {
                     .foregroundStyle(.secondary)
             }
 
+            HStack {
+                Text("Restart work after Mac sleep of")
+                Spacer()
+                TextField("Sleep duration", value: $sleepResetMinutes, format: .number)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 56)
+                Stepper("Adjust sleep duration", value: $sleepResetMinutes, in: 1...Int.max)
+                    .labelsHidden()
+                Text("minutes")
+                    .foregroundStyle(.secondary)
+            }
+            .help("Start a full work cycle if your Mac sleeps for at least this long. Paused cycles stay paused.")
+
             if showsProjectLink {
                 HStack(spacing: 0) {
                     Text("Rest Now is made by Kausthub Jadhav. Feel free to contribute ")
@@ -113,8 +129,9 @@ struct OnboardingView: View {
                 Button(primaryButtonTitle) {
                     let restMinutes = max(selectedRestMinutes, Self.minimumRestMinutes)
                     let restDuration = usesShortRest ? Self.shortRestDuration : TimeInterval(restMinutes * 60)
-                    onCommit(TimeInterval(selectedWorkMinutes * 60), restDuration)
+                    onCommit(TimeInterval(selectedWorkMinutes * 60), restDuration, sleepResetMinutes)
                 }
+                .disabled(sleepResetMinutes < 1)
                 .keyboardShortcut(.defaultAction)
             }
         }

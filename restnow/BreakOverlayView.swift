@@ -80,5 +80,20 @@ struct BreakOverlayView: View {
             }
             .padding()
         }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                session.emergencyExit()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Emergency Exit")
+            .help("Exit and pause breaks until you select Resume Cycle")
+            .padding(12)
+        }
     }
 }

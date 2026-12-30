@@ -3,6 +3,9 @@ import AppKit
 import Combine
 
 final class RestNowSession: ObservableObject {
+    private static let emergencyPauseKey = "restnow.emergencyPaused"
+    private var emergencyPaused: Bool
+
     enum Phase {
         case work
         case rest
@@ -39,6 +42,9 @@ final class RestNowSession: ObservableObject {
         self.breakDuration = breakDuration
         self.phase = .work
         self.remainingSeconds = workDuration
+        let paused = UserDefaults.standard.bool(forKey: Self.emergencyPauseKey)
+        self.emergencyPaused = paused
+        self.isPaused = paused
         scheduleTimer()
     }
 
@@ -55,11 +61,21 @@ final class RestNowSession: ObservableObject {
     }
 
     func startBreakNow() {
+        guard !isPaused else { return }
         phase = .rest
         remainingSeconds = breakDuration
         pauseMediaPlayback()
         playBell()
         scheduleTimer()
+    }
+
+    func emergencyExit() {
+        guard phase == .rest else { return }
+        pauseCycle()
+        emergencyPaused = true
+        UserDefaults.standard.set(true, forKey: Self.emergencyPauseKey)
+        phase = .work
+        remainingSeconds = workDuration
     }
 
     func skipBreak() {
@@ -92,6 +108,10 @@ final class RestNowSession: ObservableObject {
 
     func resumeCycle() {
         guard isPaused else { return }
+        if emergencyPaused {
+            emergencyPaused = false
+            UserDefaults.standard.removeObject(forKey: Self.emergencyPauseKey)
+        }
         isPaused = false
         guard !isSystemSuspended else { return }
         scheduleTimer()
@@ -158,7 +178,7 @@ final class RestNowSession: ObservableObject {
         timer?.invalidate()
         timer = nil
 
-        guard !isSystemSuspended else {
+        guard !isPaused, !isSystemSuspended else {
             phaseStartDate = nil
             return
         }

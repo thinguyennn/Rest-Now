@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private enum DefaultsKey {
         static let workDurationSeconds = "restnow.workDurationSeconds"
+        static let sleepResetMinutes = "restnow.sleepResetMinutes"
         static let restDurationSeconds = "restnow.restDurationSeconds"
     }
 
@@ -40,7 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var isScreenLocked = false
-    private var isSystemAsleep = false
+    private var sleepStartedAt: ContinuousClock.Instant?
+    private var sleepResetMinutes: Int = {
+        let saved = UserDefaults.standard.integer(forKey: DefaultsKey.sleepResetMinutes)
+        return saved > 0 ? saved : 5
+    }()
     private var areDisplaysAsleep = false
     private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
@@ -141,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var isSystemInteractive: Bool {
-        !isScreenLocked && !isSystemAsleep && !areDisplaysAsleep
+        !isScreenLocked && sleepStartedAt == nil && !areDisplaysAsleep
     }
 
     private func handleSystemEvent(_ event: SystemEvent) {
@@ -153,9 +158,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .screenUnlocked:
             isScreenLocked = false
         case .systemWillSleep:
-            isSystemAsleep = true
+            if sleepStartedAt == nil { sleepStartedAt = .now }
         case .systemDidWake:
-            isSystemAsleep = false
+            if let start = sleepStartedAt,
+               start.duration(to: .now) >= .seconds(Double(sleepResetMinutes) * 60),
+               let session, !session.isPaused {
+                // The timer stays suspended until the displays wake and the Mac unlocks.
+                session.resetCycle()
+            }
+            sleepStartedAt = nil
         case .displaysDidSleep:
             areDisplaysAsleep = true
         case .displaysDidWake:
@@ -227,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // --- Build menu ---
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.delegate = self  // Update time info only when menu is opened
 
         // Dynamic time info shown inside the menu (computed on demand)
@@ -281,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch phase {
                 case .work:
                     self.skipBreakItem?.isEnabled = false
-                    self.startBreakItem?.isEnabled = true
+                    self.startBreakItem?.isEnabled = !isPaused
                 case .rest:
                     self.skipBreakItem?.isEnabled = true
                     self.startBreakItem?.isEnabled = false
@@ -302,10 +314,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 subtitle: "Choose your work and rest durations.",
                 primaryButtonTitle: "Start",
                 initialWorkMinutes: 30,
-                initialRestDuration: 10 * 60
-            ) { [weak self] workDuration, restDuration in
+                initialRestDuration: 10 * 60,
+                initialSleepResetMinutes: sleepResetMinutes
+            ) { [weak self] workDuration, restDuration, resetMinutes in
                 guard let self else { return }
 
+                self.sleepResetMinutes = resetMinutes
+                UserDefaults.standard.set(resetMinutes, forKey: DefaultsKey.sleepResetMinutes)
                 UserDefaults.standard.set(workDuration, forKey: DefaultsKey.workDurationSeconds)
                 UserDefaults.standard.set(restDuration, forKey: DefaultsKey.restDurationSeconds)
 
@@ -317,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 240),
+            contentRect: NSRect(origin: .zero, size: hostingView.fittingSize),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -363,22 +378,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 primaryButtonTitle: "Save",
                 initialWorkMinutes: initialWork,
                 initialRestDuration: savedRestDuration,
+                initialSleepResetMinutes: sleepResetMinutes,
                 showsProjectLink: true
-            ) { [weak self] workDuration, restDuration in
+            ) { [weak self] workDuration, restDuration, resetMinutes in
                 guard let self else { return }
 
+                self.sleepResetMinutes = resetMinutes
+                UserDefaults.standard.set(resetMinutes, forKey: DefaultsKey.sleepResetMinutes)
                 UserDefaults.standard.set(workDuration, forKey: DefaultsKey.workDurationSeconds)
                 UserDefaults.standard.set(restDuration, forKey: DefaultsKey.restDurationSeconds)
 
                 self.settingsWindow?.close()
                 self.settingsWindow = nil
 
-                self.startSession(workDuration: workDuration, restDuration: restDuration)
+                if workDuration != workSecondsRaw || restDuration != restSecondsRaw {
+                    self.startSession(workDuration: workDuration, restDuration: restDuration)
+                }
             }
         )
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 240),
+            contentRect: NSRect(origin: .zero, size: hostingView.fittingSize),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
